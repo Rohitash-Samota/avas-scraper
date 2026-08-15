@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: avas-scraper
+Version: 0.1.0
+Summary: Governed construction price collector for AVAS
+Requires-Python: >=3.12
+Description-Content-Type: text/markdown
+Requires-Dist: httpx<1.0,>=0.28
+Requires-Dist: selectolax<0.4,>=0.3.21
+Requires-Dist: pydantic<3.0,>=2.9
+Requires-Dist: pydantic-settings<3.0,>=2.10
+Provides-Extra: test
+Requires-Dist: pytest<10.0,>=8.4; extra == "test"
+Requires-Dist: respx<1.0,>=0.22; extra == "test"
+Requires-Dist: ruff<1.0,>=0.12; extra == "test"

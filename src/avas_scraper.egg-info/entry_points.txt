@@ -1,0 +1,2 @@
+[console_scripts]
+avas-collect = avas_scraper.__main__:main
