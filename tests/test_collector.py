@@ -39,6 +39,35 @@ LISTING_HTML = """
 """
 
 
+# The layout the directory serves today, reduced to the parts the adapter reads. Kept alongside the
+# older markup above because the selectors are ordered fallbacks and both have to keep working.
+TEMPLATE7_HTML = """
+<html><body><ul class="template7-products-grid">
+  <li><article class="template7-product-card">
+    <h2><a class="prdtitle template7-product-name" href="/p/1">Red Clay Bricks</a></h2>
+    <div class="template7-card-meta"><div><span class="prc template7-product-price">&#8377; 7.80 </span>
+      /<span class="prcut template7-product-price"> Piece</span></div></div>
+    <dl class="template7-isq-list">
+      <dt class="template7-isq-label">Brick Type</dt><dd class="template7-isq-value"> Red Clay Brick</dd>
+      <dt class="template7-isq-label">Brick Class</dt><dd class="template7-isq-value"> First Class</dd>
+    </dl>
+    <a class="cncf1 template7-seller-name" href="/s/1">Jai Bhawani Entt Udyog</a>
+  </article></li>
+  <li><article class="template7-product-card">
+    <h2><span class="prdtitle template7-product-name">Construction Red Clay Bricks</span></h2>
+    <div class="template7-card-meta"><div><span class="prc template7-product-price">&#8377; 6.50 </span>
+      /<span class="prcut template7-product-price"> Piece</span></div></div>
+    <a class="cncf1 template7-seller-name" href="/s/2">R Narayan And Associates</a>
+  </article></li>
+  <li><article class="template7-product-card">
+    <h2><span class="prdtitle template7-product-name">Bricks</span></h2>
+    <div class="template7-card-meta"></div>
+    <a class="cncf1 template7-seller-name" href="/s/3">Hari Om Tiles Industries</a>
+  </article></li>
+</ul></body></html>
+"""
+
+
 def settings(**overrides) -> Settings:
     base = {
         "api_base_url": "http://avas.test",
@@ -84,6 +113,19 @@ class TestIndiaMartSource:
         assert found[0].specification == "Class A table moulded, 9x4x3 inch"
         assert found[0].city == "Jaipur"
         assert found[0].category == "BRICK"
+
+    def test_reads_the_current_directory_layout(self):
+        found = IndiaMartSource().parse(TEMPLATE7_HTML, date(2026, 8, 15))
+
+        # Three cards: the supplier quoting on request has no rate to read and is skipped.
+        assert [item.item_name for item in found] == ["Red Clay Bricks", "Construction Red Clay Bricks"]
+        assert found[0].unit_price == Decimal("7.80")
+        # The unit lives in a sibling span; losing it would default to per-1000 and be 1000x wrong.
+        assert found[0].unit == "NOS"
+        assert found[0].supplier_name == "Jai Bhawani Entt Udyog"
+        assert found[0].specification == "Brick Type: Red Clay Brick; Brick Class: First Class"
+        # A card the site publishes without a spec list must not borrow the previous card's.
+        assert found[1].specification is None
 
     def test_unrecognised_markup_yields_nothing_instead_of_wrong_prices(self):
         assert IndiaMartSource().parse("<html><body><div>redesigned</div></body></html>",

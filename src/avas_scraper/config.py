@@ -36,10 +36,19 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     google_cse_id: str = ""
 
-    #: Guard rails against obviously wrong readings entering the review queue.
-    minimum_price: float = 1.0
+    #: Cities to collect for. Each is read separately, so a rate is always local to somewhere.
+    cities: list[str] = ["Jaipur"]
+    #: Material codes from :mod:`avas_scraper.catalogue`; empty collects the whole catalogue.
+    materials: list[str] = []
+
+    #: Outer guard rails. Each material also carries its own plausibility band, which is the one
+    #: that does the real work: a single global range cannot tell a wrong cement price from a right
+    #: brick price.
+    minimum_price: float = 0.5
     maximum_price: float = 10_000_000.0
-    max_observations_per_run: int = 200
+    max_observations_per_run: int = 400
+    #: Cap per material per city, so one busy directory cannot crowd out every other material.
+    max_observations_per_material: int = 25
 
     #: When true, observations are printed and never posted.
     dry_run: bool = False

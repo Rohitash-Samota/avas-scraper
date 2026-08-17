@@ -124,3 +124,50 @@ def parse_unit(text: str | None, default: str = "NOS") -> str:
         if alias in lowered:
             return UNIT_ALIASES[alias]
     return default
+
+
+#: How many of the takeoff's unit one listed unit contains. Only true multiples belong here: a
+#: per-1000 rate really is a thousand per-piece rates, whereas cubic feet and cubic metres are a
+#: different measurement and must never be folded together.
+UNIT_MULTIPLES: dict[tuple[str, str], Decimal] = {
+    ("1000_NOS", "EACH"): Decimal(1000),
+    ("1000_NOS", "NOS"): Decimal(1000),
+    ("QUINTAL", "KG"): Decimal(100),
+    ("TONNE", "KG"): Decimal(1000),
+}
+
+
+def normalise_rate(price: Decimal, listed_unit: str, target_unit: str) -> Decimal | None:
+    """Restates a listed rate in the unit the quantity takeoff measures in.
+
+    A brick advertised at ``₹7,200 / 1000 Pieces`` and a takeoff line asking for ``MASONRY`` per
+    ``EACH`` describe the same rate; AVAS matches evidence on the literal unit, so without this the
+    row is approved and then never priced from. Dividing here — where the listing's own wording is
+    still in hand — is the only place the factor is knowable, and the original text travels with the
+    observation so a reviewer can see what was done to it.
+
+    Returns ``None`` when the two units are not multiples of one another, because a rate that cannot
+    be restated honestly must not be restated at all.
+    """
+    listed = (listed_unit or "").strip().upper()
+    target = (target_unit or "").strip().upper()
+    if not target or listed == target:
+        return price
+    divisor = UNIT_MULTIPLES.get((listed, target))
+    if divisor is None:
+        # Equivalent spellings of one unit, which need no arithmetic.
+        if EQUIVALENT_UNITS.get(listed) == EQUIVALENT_UNITS.get(target) and listed and target:
+            return price
+        return None
+    return (price / divisor).quantize(Decimal("0.0001"))
+
+
+#: Different spellings of one unit. Purely orthographic, mirroring the platform's own synonyms.
+EQUIVALENT_UNITS: dict[str, str] = {
+    "NOS": "EACH", "NO": "EACH", "EACH": "EACH", "PIECE": "EACH", "PIECES": "EACH", "PCS": "EACH",
+    "CFT": "CU_FT", "CU_FT": "CU_FT", "CUBIC_FEET": "CU_FT",
+    "SQFT": "SQ_FT", "SQ_FT": "SQ_FT", "SQUARE_FEET": "SQ_FT",
+    "BAG": "BAG", "BAGS": "BAG",
+    "KG": "KG", "LITRE": "LITRE", "LITER": "LITRE",
+    "POINT": "POINT", "PACKAGE": "PACKAGE",
+}
