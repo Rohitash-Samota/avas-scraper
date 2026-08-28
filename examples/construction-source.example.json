@@ -1,0 +1,81 @@
+{
+  "source_id": "replace-with-site-id",
+  "display_name": "Replace with website name",
+  "start_urls": [
+    "https://materials.example.com/catalog"
+  ],
+  "allowed_domains": [
+    "materials.example.com"
+  ],
+  "contact": "mailto:data-team@example.com",
+  "compliance": {
+    "terms_reviewed": false,
+    "terms_url": "https://materials.example.com/terms",
+    "reviewed_at": null,
+    "notes": "Review the site's current terms and public crawl scope before enabling this source.",
+    "robots_obey": true,
+    "public_pages_only": true
+  },
+  "default_currency": "INR",
+  "start_urls_are_construction_categories": false,
+  "category_probe_depth": 2,
+  "include_terms": [],
+  "exclude_terms": [],
+  "keep_query_parameters": [
+    "page",
+    "variant",
+    "size",
+    "color"
+  ],
+  "delay_seconds": 1.5,
+  "timeout_seconds": 30,
+  "retry_times": 3,
+  "concurrent_requests_per_domain": 1,
+  "max_response_bytes": 10000000,
+  "max_pages": null,
+  "extra_request_headers": {},
+  "selectors": {
+    "category_links": [
+      "nav.categories a",
+      ".category-grid a"
+    ],
+    "product_links": [
+      ".product-card a.product-link"
+    ],
+    "pagination_links": [
+      "nav.pagination a"
+    ],
+    "breadcrumbs": [
+      "nav.breadcrumbs a::text"
+    ],
+    "fields": {
+      "name": "h1::text",
+      "description": ".product-description::text",
+      "brand": ".brand::text",
+      "manufacturer": ".manufacturer::text",
+      "sku": "[itemprop='sku']::attr(content)",
+      "model": ".model::text",
+      "price": ".list-price::text",
+      "discount_price": ".sale-price::text",
+      "unit_of_measurement": ".price-unit::text",
+      "minimum_order_quantity": ".minimum-order::text",
+      "availability": ".stock-status::text",
+      "seller": ".seller-name::text",
+      "supplier_location": ".seller-location::text",
+      "rating": "[itemprop='ratingValue']::attr(content)",
+      "review_count": "[itemprop='reviewCount']::attr(content)",
+      "images": {
+        "query": ".product-gallery img::attr(src)",
+        "multiple": true
+      }
+    },
+    "specification_tables": [
+      {
+        "row": "table.product-specifications tr",
+        "name": "th::text",
+        "value": "td::text",
+        "target": "technical_specifications"
+      }
+    ]
+  }
+}

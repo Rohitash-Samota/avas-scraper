@@ -2,3 +2,6 @@
 .venv/
 __pycache__/
 .DS_Store
+# Catalogue run output: raw pages, normalised products and failed URLs.
+collected/
+/construction-products.sqlite3

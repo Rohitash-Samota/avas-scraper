@@ -1,6 +1,15 @@
 # avas-scraper
 
-Collects construction material price observations and files them into the AVAS review queue.
+Two collectors over one polite HTTP layer.
+
+| Collector | Command | What it answers | Where it lands |
+|---|---|---|---|
+| **Price** | `avas-collect` | "What does cement cost in Jaipur this week?" | `PENDING` price submissions on the `SCRAPER` channel |
+| **Catalogue** | `avas-catalog` | "What construction products exist, and what does each listing say?" | `PENDING` products in `catalog_material_products` |
+
+Both honour robots.txt, pace themselves per host and approve nothing. The rest of this file covers
+the price collector first; the catalogue collector is documented under
+[Catalogue collection](#catalogue-collection).
 
 ## What it is, and what it is not
 
@@ -88,3 +97,199 @@ uv run ruff check .
 
 Parsing is covered against fixture HTML, so no test touches the live site. A markup change degrades
 yield rather than producing wrong prices: a card that cannot be read is skipped, never guessed at.
+
+
+---
+
+## Catalogue collection
+
+`avas-catalog` builds the construction-material **product** database: it crawls category trees,
+follows pagination, reads product detail pages and files every product it finds under a normalised
+construction taxonomy.
+
+### The flow
+
+```
+site profile
+      |
+category discovery ------> construction filter (declines a category before fetching it)
+      |
+recursive category crawl (depth-limited)
+      |
+pagination
+      |
+product URL discovery
+      |
+product detail scraper
+      |
+validation (a page yielding only a name is skipped, never guessed at)
+      |
+normalisation (taxonomy, units, prices, images)
+      |
+de-duplication (fingerprint, within a run and across runs)
+      |
+raw + normalised on disk  ---->  POST /api/v1/admin/catalog/products
+```
+
+### What it collects
+
+Every field the specification asks for, where the listing publishes it: name, category, subcategory,
+brand, manufacturer, description, specifications, size, material, model/SKU, price, discount price,
+unit, minimum order quantity, availability, seller, seller location, rating, review count, images,
+product URL and whatever else the page exposed (kept as free-form attributes).
+
+**Absent fields stay absent.** A collector that invented a brand or a unit to make a row acceptable
+would be filing worse data than one that records the gap, so only four fields are required —
+fingerprint, source site, URL and name. Price in particular is optional: a great many Indian
+construction listings quote on enquiry, and a catalogue that only admitted priced rows would omit
+most of the market.
+
+### Raw and normalised, both
+
+Each run writes `<output>/<run-id>/`:
+
+| File | What it holds |
+|---|---|
+| `products.jsonl` | The normalised products, in the shape the platform stores |
+| `raw.jsonl` | The collector's verbatim reading of each page |
+| `failures.jsonl` | Every URL that could not be read, with its reason, so misses are retryable |
+| `summary.json` | Counts per site and what the submission did |
+
+`raw.jsonl` exists because a normaliser is only as good as today's rules. When a mapping turns out
+wrong the raw rows can be replayed, whereas a run that only kept its own conclusions has to crawl
+the source sites again for data already fetched once.
+
+`seen-fingerprints.txt` sits beside the run directories and persists across runs, so a scheduled
+crawl can tell "new" from "seen before" without asking the platform about every product it has ever
+collected.
+
+### De-duplication
+
+A product's identity is a SHA-256 over its source site and canonical URL — tracking parameters and
+fragments stripped, remaining query sorted. A SKU is used instead only when the site routes every
+product through one handler and the URL carries no path of its own.
+
+That identity is applied three times: within a listing page, across a run, and by the platform on
+ingest. The third is what makes a weekly crawl idempotent — re-running updates rows and advances
+`lastSeenAt` rather than adding a second copy of everything.
+
+Where the same product is read twice — once from a listing card, once from its detail page — the
+fuller reading wins. That is what makes reading cards safe: for an IndiaMART directory of forty
+products it is one request instead of forty-one, without capping what the catalogue ends up holding.
+
+### Adding a site
+
+A new construction-material site is a `SiteProfile` in
+[`sites/registry.py`](src/avas_scraper/catalog/sites/registry.py) and, normally, no new code:
+
+```python
+SiteProfile(
+    key="example-store",
+    name="Example construction store",
+    base_url="https://example.com",
+    start_urls=("https://example.com/collections/building-materials",),
+    terms_reviewed=False,          # see below
+    terms_note="",
+    category_link_selectors=("nav a", ".category-list a"),
+    product_link_selectors=(".product-card a",),
+    product_url_pattern=r"/products?/",
+    category_url_pattern=r"/(collections|category)/",
+    max_depth=3,
+    max_pages_per_category=25,
+    max_products=5_000,
+)
+```
+
+`GenericStructuredAdapter` drives it by reading the schema.org data the page already publishes about
+itself — JSON-LD first, then microdata, then OpenGraph, then the page's own specification table.
+That is both richer than anything scraped from visual markup and far more stable: a redesign changes
+every CSS class on a page and usually leaves its JSON-LD untouched.
+
+A site whose markup defeats that implements the `SiteAdapter` protocol instead and still reuses
+crawling, pagination, taxonomy, de-duplication and submission.
+[`sites/indiamart.py`](src/avas_scraper/catalog/sites/indiamart.py) is that case.
+
+### Consent is separate from selection
+
+**Every profile ships with `terms_reviewed=False`, and a run refuses to crawl a site that has not
+been reviewed.** robots.txt governs what a crawler may *fetch*; it says nothing about whether
+collecting a site's catalogue is permitted, and one is not evidence of the other. Naming a site to
+crawl and confirming its terms are therefore two separate settings:
+
+```bash
+export AVAS_SCRAPER_CATALOG_SITES='["indiamart"]'
+export AVAS_SCRAPER_CATALOG_TERMS_REVIEWED='["indiamart"]'   # "I have read their terms"
+```
+
+A site named in the first but not the second is skipped with a warning, not crawled. Nothing here
+bypasses CAPTCHAs, authentication or any other access control, and no adapter can reach the network
+except through the shared `Fetcher`.
+
+### Usage
+
+```bash
+uv run avas-catalog --list-sites
+uv run avas-catalog --dry-run                    # crawl and write to disk, post nothing
+uv run avas-catalog --sites indiamart --max-products 200
+uv run avas-catalog --no-details                 # listing pages only: fewer fields, far fewer requests
+uv run avas-catalog                              # file products into the review queue
+```
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `AVAS_SCRAPER_CATALOG_SITES` | every reviewed site | Which sites to crawl |
+| `AVAS_SCRAPER_CATALOG_TERMS_REVIEWED` | `[]` | Sites whose terms the operator has confirmed |
+| `AVAS_SCRAPER_CATALOG_MAX_DEPTH` | profile's own | How deep into the category tree |
+| `AVAS_SCRAPER_CATALOG_MAX_PAGES_PER_CATEGORY` | profile's own | Pagination cap |
+| `AVAS_SCRAPER_CATALOG_MAX_PRODUCTS_PER_SITE` | profile's own | Product budget per site |
+| `AVAS_SCRAPER_CATALOG_FOLLOW_DETAIL_PAGES` | `true` | Follow product pages, or read listings only |
+| `AVAS_SCRAPER_CATALOG_OUTPUT_DIR` | `./collected` | Where raw, normalised and failed rows are written |
+| `AVAS_SCRAPER_CATALOG_BATCH_SIZE` | `100` | Products per ingest request (platform caps at 500) |
+
+### Standalone SQLite database worker
+
+`avas-product-db` is the configuration-driven path for sources that need a local, searchable
+catalogue rather than immediate AVAS API submission. It uses a reviewed JSON source definition,
+recursively discovers categories and products, and stores raw extraction snapshots separately from
+normalised products and seller listings. SQLite also retains price/availability observations and a
+durable failed-URL queue, so a later run can retry transient misses without hiding terminal access
+restrictions.
+
+Install the optional Scrapy transport and copy the deliberately disabled source template:
+
+```bash
+uv sync --extra product-db
+cp examples/construction-source.example.json source.json
+```
+
+Set the real seed URLs, allowlisted domains and selectors, review that site's current terms and
+public-page scope, then set `compliance.terms_reviewed` to `true`. No source is enabled on the
+operator's behalf, and the worker does not solve or bypass authentication, CAPTCHAs or challenge
+pages.
+
+```bash
+uv run avas-product-db validate-source --source source.json
+uv run avas-product-db crawl --source source.json --database construction-products.sqlite3
+uv run avas-product-db retry-failures --source source.json --database construction-products.sqlite3
+uv run avas-product-db export --database construction-products.sqlite3 --format jsonl --output products.jsonl
+```
+
+The two catalogue commands serve different sinks: `avas-catalog` keeps the existing site profiles,
+IndiaMART adapter and AVAS review-queue submission; `avas-product-db` provides a generic reviewed
+source adapter with SQLite search, history and replay. Site-specific extraction belongs in its own
+adapter while reusing the selected command's compliance, normalisation, identity and storage path.
+
+### On the platform side
+
+`POST /api/v1/admin/catalog/products` (needs `CATALOG_MANAGE`) upserts a batch by fingerprint into
+`catalog_material_products`, keeping `firstSeenAt`, advancing `lastSeenAt` and leaving any
+administrator decision alone. Products land `PENDING`.
+
+`GET /api/v1/catalog/products` serves the **approved** catalogue, paginated and filterable by
+category, source site, brand and free text. `GET /api/v1/catalog/categories` returns the taxonomy so
+a UI need not hard-code it. The pending queue and the review decision live under
+`/api/v1/admin/catalog/`.
+
+The construction catalogue is a separate table from `catalog_products`, which is the commerce
+catalogue of services AVAS itself sells. Keeping them apart is what stops a scraped brick from
+appearing in a checkout basket.

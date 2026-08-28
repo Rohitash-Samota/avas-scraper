@@ -53,6 +53,33 @@ class Settings(BaseSettings):
     #: When true, observations are printed and never posted.
     dry_run: bool = False
 
+    # --- catalogue collection ---------------------------------------------------------------
+    #
+    # The product catalogue crawl is a different job from price collection: it reads whole category
+    # trees rather than one directory per material, so its budget is set separately and its consent
+    # is recorded separately.
+
+    #: Sites to crawl, by key from :mod:`avas_scraper.catalog.sites.registry`. Empty means every
+    #: site whose terms have already been reviewed in the registry itself.
+    catalog_sites: list[str] = []
+    #: Sites whose terms of service the operator has confirmed permit automated catalogue
+    #: collection. A site named in `catalog_sites` but not here is skipped, not crawled — robots.txt
+    #: governs what may be fetched and says nothing about whether collecting a catalogue is allowed.
+    catalog_terms_reviewed: list[str] = []
+
+    #: Crawl budget. None leaves each site profile's own value alone; a value overrides it.
+    catalog_max_depth: int | None = None
+    catalog_max_pages_per_category: int | None = None
+    catalog_max_products_per_site: int | None = None
+    #: Whether to follow product detail pages. False collects only what listing pages carry, which
+    #: is a fraction of the fields but also a fraction of the requests.
+    catalog_follow_detail_pages: bool = True
+
+    #: Where raw pages, normalised products and failed URLs are written.
+    catalog_output_dir: str = "./collected"
+    #: Products per ingest request. The platform caps a batch at 500.
+    catalog_batch_size: int = 100
+
     def google_enabled(self) -> bool:
         return bool(self.google_api_key and self.google_cse_id)
 

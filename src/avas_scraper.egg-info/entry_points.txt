@@ -1,2 +1,4 @@
 [console_scripts]
+avas-catalog = avas_scraper.catalog.__main__:main
 avas-collect = avas_scraper.__main__:main
+avas-product-db = avas_scraper.product_database.cli:main

@@ -3,7 +3,11 @@ selectolax<0.4,>=0.3.21
 pydantic<3.0,>=2.9
 pydantic-settings<3.0,>=2.10
 
+[product-db]
+scrapy<3.0,>=2.18
+
 [test]
 pytest<10.0,>=8.4
 respx<1.0,>=0.22
 ruff<1.0,>=0.12
+scrapy<3.0,>=2.18
